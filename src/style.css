@@ -346,6 +346,11 @@ html:has(.reel) {
   width: min(100%, 550px);
 }
 
+.post iframe {
+  color-scheme: light;
+  border-radius: 12px;
+}
+
 .loading {
   display: grid;
   place-items: center;
