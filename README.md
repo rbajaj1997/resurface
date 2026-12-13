@@ -19,6 +19,7 @@ X lists bookmarks newest first, so older saves sink out of sight. Resurface puts
 - Import from X with one click in your bookmarks bar. There's no file to download or upload.
 - Re-import whenever you like. New bookmarks are mixed into the part of the shuffle you haven't seen, and bookmarks you removed on X drop out.
 - A preview before every import that counts new, kept, and removed bookmarks. Nothing changes until you confirm.
+- Two-way sync between desktop and phone using a self-contained `#sync=` link that carries your bookmarks, shuffle order, and progress in the URL fragment without a server.
 - Your collection stays in your browser. Resurface has no account, no server, and no analytics.
 
 <p align="center">
@@ -42,6 +43,16 @@ To pick up new bookmarks later, repeat steps 2 to 4. Your shuffle continues wher
 
 Send to Resurface only works in an X tab opened from Open X bookmarks. Clicked anywhere else, it stops without sending anything.
 
+## Sync between desktop and phone
+
+Imports happen on desktop. To read on your phone and bring your progress back:
+
+1. On desktop, click **Sync link** in the reader, or **Copy sync link** on the home page.
+2. Open that link in Chrome on your phone (for example through Universal Clipboard or AirDrop) and click **Apply sync**.
+3. After reading on your phone, tap **Sync link** in the reader (or **Share link…** on the home page) and open the new link on desktop to bring your updated progress and shuffle back.
+
+The link stores your collection and reading position in the URL fragment (`#sync=...`), so it never reaches GitHub Pages or any server.
+
 ## Privacy
 
 - Resurface is a static site with no backend. Your collection is a list of post IDs and your place in the shuffle, stored in your browser's IndexedDB.
@@ -57,8 +68,8 @@ Send to Resurface only works in an X tab opened from Open X bookmarks. Clicked a
 - If you already scrolled to the end of your bookmarks, reload the page before you click Send to Resurface.
 - Deleted, protected, or restricted posts may not show. Blockers such as Brave Shields can stop the cards from loading.
 - The cards need a network connection. The saved IDs aren't an offline archive.
-- Browser storage isn't a backup or a sync service. Clearing site data, a private window, or another browser profile starts an empty collection, and your collection doesn't follow you to other devices.
-- Resurface supports desktop Chrome, Edge, and Brave. The reader fits a narrow window, but Send to Resurface needs a desktop browser with a bookmarks bar.
+- Browser storage isn't a backup or an automatic sync service. Clearing site data, a private window, or another browser profile starts an empty collection. Use a sync link to move your collection and progress between devices.
+- Send to Resurface needs desktop Chrome, Edge, or Brave with a bookmarks bar. Once synced over a link, the reader works on mobile browsers too.
 
 The screenshots show the live site with a three-post demo collection of public posts from [@NASA](https://x.com/NASA) and [@jack](https://x.com/jack). They aren't anyone's real bookmarks, and neither account is affiliated with Resurface.
 

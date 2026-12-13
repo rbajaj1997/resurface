@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { State } from './cycle'
-import { importSnapshot, loadState, moveState, resetState } from './db'
+import { importSnapshot, loadState, moveState, replaceState, resetState } from './db'
 import { Manage } from './Manage'
 import { Settings } from './Settings'
 import type { Snapshot } from './snapshot'
+import { parseSyncHash, type IncomingSync } from './sync'
 import './style.css'
 
 const Reader = lazy(() => import('./Reader'))
@@ -12,6 +13,7 @@ export function App() {
   const [state, setState] = useState<State | null>(null)
   const [reading, setReading] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [incomingSync, setIncomingSync] = useState<IncomingSync | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [elsewhere, setElsewhere] = useState(false)
   const [claims, setClaims] = useState(0)
@@ -19,7 +21,18 @@ export function App() {
   useEffect(() => {
     let active = true
     let release = () => {}
+    const consumeSync = () => {
+      const parsed = parseSyncHash(location.hash)
+      if (!parsed) return false
+      history.replaceState(null, '', location.pathname + location.search)
+      setIncomingSync(parsed)
+      setSettingsOpen(false)
+      setReading(false)
+      window.scrollTo(0, 0)
+      return true
+    }
     const onPageChange = () => {
+      if (consumeSync()) return
       setSettingsOpen(location.hash === '#settings')
       setReading(false)
       window.scrollTo(0, 0)
@@ -32,8 +45,10 @@ export function App() {
           const loaded = await loadState()
           if (active) {
             setState(loaded)
-            setSettingsOpen(location.hash === '#settings')
-            setReading(loaded.order.length > 0)
+            if (!consumeSync()) {
+              setSettingsOpen(location.hash === '#settings')
+              setReading(loaded.order.length > 0)
+            }
           }
         } catch {
           if (active) setProblem("Resurface couldn't open browser storage, so it can't load or save a collection. Private windows and some privacy settings block it.")
@@ -66,6 +81,15 @@ export function App() {
     return saved !== null
   }
 
+  async function onSync(incoming: State) {
+    const saved = await commit(replaceState(incoming), "The sync couldn't be saved. Your collection is unchanged.")
+    if (saved) {
+      setIncomingSync(null)
+      setReading(saved.order.length > 0)
+    }
+    return saved !== null
+  }
+
   async function onReset() {
     const saved = await commit(resetState(), "The reset couldn't be saved. Your collection is unchanged.")
     if (saved) setReading(false)
@@ -91,11 +115,22 @@ export function App() {
 
   if (settingsOpen) return <Settings state={state} problem={problem} onReset={onReset} />
 
-  return state && reading && state.order.length > 0 ? (
+  return state && reading && !incomingSync && state.order.length > 0 ? (
     <Suspense fallback={<p className="note centered">Loading the reader…</p>}>
       <Reader state={state} problem={problem} onChange={onChange} onManage={() => setReading(false)} />
     </Suspense>
   ) : (
-    <Manage state={state} problem={problem} onImport={onImport} onRead={() => setReading(true)} />
+    <Manage
+      state={state}
+      problem={problem}
+      incomingSync={incomingSync}
+      onImport={onImport}
+      onSync={onSync}
+      onDismissSync={() => setIncomingSync(null)}
+      onRead={() => {
+        setIncomingSync(null)
+        setReading(true)
+      }}
+    />
   )
 }
