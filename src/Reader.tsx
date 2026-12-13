@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canLater, countBookmarks, later, next, previous, shuffleAgain, type State } from './cycle'
 import { Post } from './Post'
+import { copySyncLink } from './sync'
 
 type Props = {
   state: State
@@ -15,6 +16,17 @@ export default function Reader({ state, problem, onChange, onManage }: Props) {
   const { order, viewed, position } = state
   const laterAllowed = canLater(state)
   const reel = useRef<HTMLDivElement>(null)
+  const [syncFeedback, setSyncFeedback] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const syncTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => clearTimeout(syncTimer.current), [])
+
+  const copySync = async () => {
+    const copied = await copySyncLink(state).catch(() => false)
+    setSyncFeedback(copied ? 'copied' : 'failed')
+    clearTimeout(syncTimer.current)
+    syncTimer.current = window.setTimeout(() => setSyncFeedback('idle'), 2500)
+  }
 
   const align = useCallback(() => {
     const panel = reel.current?.querySelector(`[data-index="${position}"]`)
@@ -102,6 +114,11 @@ export default function Reader({ state, problem, onChange, onManage }: Props) {
             {problem}
           </p>
         )}
+        {syncFeedback === 'failed' && (
+          <p className="alert" role="alert">
+            Couldn't copy sync link. Open Import to try Share.
+          </p>
+        )}
         <p role="status" aria-label={`${viewed} of ${countBookmarks(order.length)} viewed`}>
           {viewed} of {order.length}
         </p>
@@ -117,9 +134,14 @@ export default function Reader({ state, problem, onChange, onManage }: Props) {
         <button type="button" onClick={() => go(later)} disabled={!laterAllowed}>
           Later
         </button>
-        <button type="button" onClick={onManage}>
-          Import bookmarks
-        </button>
+        <div className="step">
+          <button type="button" onClick={copySync}>
+            {syncFeedback === 'copied' ? 'Copied' : 'Sync link'}
+          </button>
+          <button type="button" onClick={onManage}>
+            Import
+          </button>
+        </div>
         <p className="note">
           Scroll, or press <kbd>←</kbd> <kbd>→</kbd> or <kbd>K</kbd> <kbd>J</kbd>, or <kbd>L</kbd> for Later, while the post isn't
           focused.

@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import bookmarklet from 'virtual:bookmarklet'
 import bookmarkletSource from '../bookmarklet/export.js?url'
-import { compare, countBookmarks, type State } from './cycle'
+import { compare, countBookmarks, samePlace, type State } from './cycle'
 import { HANDOFF_HELLO, HANDOFF_READY, parseSnapshot, SNAPSHOT_KIND, X_ORIGIN, type Snapshot } from './snapshot'
+import { copySyncLink, createSyncUrl, type IncomingSync } from './sync'
 
 type Props = {
   state: State | null
   problem: string | null
+  incomingSync: IncomingSync | null
   onImport: (snapshot: Snapshot) => Promise<boolean>
+  onSync: (state: State) => Promise<boolean>
+  onDismissSync: () => void
   onRead: () => void
 }
 
-export function Manage({ state, problem, onImport, onRead }: Props) {
+export function Manage({ state, problem, incomingSync, onImport, onSync, onDismissSync, onRead }: Props) {
   const count = state?.order.length ?? 0
   return (
     <main className="manage">
@@ -34,6 +38,19 @@ export function Manage({ state, problem, onImport, onRead }: Props) {
           </p>
         )}
       </header>
+
+      {incomingSync && (
+        <SyncReceiver
+          state={state}
+          problem={problem}
+          incomingSync={incomingSync}
+          onSync={onSync}
+          onDismiss={onDismissSync}
+          onRead={onRead}
+        />
+      )}
+
+      {state && count > 0 && <SyncSection state={state} />}
 
       <section>
         <h2>Import your bookmarks</h2>
@@ -61,6 +78,188 @@ export function Manage({ state, problem, onImport, onRead }: Props) {
         <a href="#settings">Storage, privacy, and settings</a>
       </footer>
     </main>
+  )
+}
+
+const subscribeEmpty = () => () => {}
+const hasShare = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+const noShare = () => false
+
+function SyncSection({ state }: { state: State }) {
+  const canShare = useSyncExternalStore(subscribeEmpty, hasShare, noShare)
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  async function copy() {
+    setError(null)
+    try {
+      const ok = await copySyncLink(state)
+      if (!ok) {
+        setError("Resurface couldn't copy the sync link. Try Share link or check clipboard permissions.")
+        return
+      }
+      setCopied(true)
+      clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setCopied(false), 2500)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Resurface couldn't create the sync link.")
+    }
+  }
+
+  async function share() {
+    setError(null)
+    try {
+      await navigator.share({ title: 'Resurface sync', url: createSyncUrl(state) })
+    } catch (failure) {
+      if (failure instanceof Error && failure.name === 'AbortError') return
+      setError("Resurface couldn't open the share sheet. Use Copy sync link instead.")
+    }
+  }
+
+  return (
+    <section>
+      <h2>Sync to another device</h2>
+      <p>
+        Copy a link with your {countBookmarks(state.order.length)} and current progress ({state.viewed} of{' '}
+        {state.order.length} viewed), then open it on your phone or desktop.
+      </p>
+      <p className="actions">
+        <button type="button" className="primary" onClick={copy}>
+          {copied ? 'Copied sync link' : 'Copy sync link'}
+        </button>
+        {canShare && (
+          <button type="button" onClick={share}>
+            Share link…
+          </button>
+        )}
+      </p>
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="note">
+        Your bookmarks and reading progress stay in the URL fragment, so nothing is sent to a server.
+      </p>
+    </section>
+  )
+}
+
+type SyncReceiverProps = {
+  state: State | null
+  problem: string | null
+  incomingSync: IncomingSync
+  onSync: (state: State) => Promise<boolean>
+  onDismiss: () => void
+  onRead: () => void
+}
+
+function SyncReceiver({ state, problem, incomingSync, onSync, onDismiss, onRead }: SyncReceiverProps) {
+  const [busy, setBusy] = useState(false)
+
+  if ('error' in incomingSync) {
+    return (
+      <div className="warning" role="alert">
+        <p>{incomingSync.error} Nothing was changed.</p>
+        <p className="actions">
+          <button type="button" onClick={onDismiss}>
+            Dismiss
+          </button>
+        </p>
+      </div>
+    )
+  }
+
+  if (!state) {
+    return problem ? null : <p className="note">Opening browser storage…</p>
+  }
+
+  const incoming = incomingSync.state
+  const matches = samePlace(state, incoming) && state.exportedAt === incoming.exportedAt
+  const { added, removed } = compare(state, incoming.order)
+  const olderExport =
+    state.exportedAt !== null && incoming.exportedAt !== null && Date.parse(incoming.exportedAt) < Date.parse(state.exportedAt)
+  const fewerViewed = incoming.viewed < state.viewed
+
+  async function apply() {
+    setBusy(true)
+    await onSync(incoming)
+    setBusy(false)
+  }
+
+  return (
+    <div className="preview">
+      <h2>Sync from link</h2>
+      <dl>
+        <dt>Bookmarks</dt>
+        <dd>
+          {incoming.order.length}
+          {state.order.length > 0 && (added > 0 || removed > 0) ? ` (${added} new, ${removed} removed)` : ''}
+        </dd>
+        <dt>Progress</dt>
+        <dd>
+          {incoming.viewed} of {incoming.order.length} viewed
+        </dd>
+        {incoming.exportedAt && (
+          <>
+            <dt>Exported</dt>
+            <dd>{new Date(incoming.exportedAt).toLocaleString()}</dd>
+          </>
+        )}
+        {state.order.length > 0 && (
+          <>
+            <dt>This browser</dt>
+            <dd>
+              {state.viewed} of {state.order.length} viewed
+            </dd>
+          </>
+        )}
+      </dl>
+      {matches && <p className="note">This browser already matches this sync link.</p>}
+      {!matches && olderExport && (
+        <p className="warning">
+          This sync link has an older export ({new Date(incoming.exportedAt!).toLocaleString()}) than this browser (
+          {new Date(state.exportedAt!).toLocaleString()}). Applying it will replace your current collection.
+        </p>
+      )}
+      {!matches && fewerViewed && (
+        <p className="warning">
+          This sync link has fewer viewed bookmarks ({incoming.viewed}) than this browser ({state.viewed}). Applying it
+          will overwrite your progress here.
+        </p>
+      )}
+      {!matches && removed > 0 && (
+        <p className="warning destructive">
+          {countBookmarks(removed)} currently saved in this browser will be removed.
+        </p>
+      )}
+      <p className="actions">
+        {matches ? (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              onDismiss()
+              if (state.order.length > 0) onRead()
+            }}
+          >
+            {state.order.length > 0 ? 'Back to reader' : 'Dismiss'}
+          </button>
+        ) : (
+          <>
+            <button type="button" className="primary" onClick={apply} disabled={busy}>
+              {busy ? 'Applying…' : 'Apply sync'}
+            </button>
+            <button type="button" onClick={onDismiss} disabled={busy}>
+              Cancel
+            </button>
+          </>
+        )}
+      </p>
+    </div>
   )
 }
 

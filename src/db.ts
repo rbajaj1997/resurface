@@ -46,3 +46,9 @@ export async function importSnapshot(ids: string[], exportedAt: string): Promise
   navigator.storage?.persist?.().catch(() => {})
   return state
 }
+
+export async function replaceState(incoming: State): Promise<State> {
+  const state = await transact(() => incoming)
+  navigator.storage?.persist?.().catch(() => {})
+  return state
+}
