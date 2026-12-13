@@ -3,16 +3,17 @@ import type { State } from './cycle'
 import { importSnapshot, loadState, moveState, replaceState, resetState } from './db'
 import { Manage } from './Manage'
 import { Settings } from './Settings'
-import type { Snapshot } from './snapshot'
+import { consumeImportHash, type IncomingImport, type Snapshot } from './snapshot'
 import { parseSyncHash, type IncomingSync } from './sync'
 import './style.css'
 
 const Reader = lazy(() => import('./Reader'))
 
-export function App() {
+export function App({ initialImport = null }: { initialImport?: IncomingImport | null }) {
   const [state, setState] = useState<State | null>(null)
   const [reading, setReading] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [incomingImport, setIncomingImport] = useState(initialImport)
   const [incomingSync, setIncomingSync] = useState<IncomingSync | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [elsewhere, setElsewhere] = useState(false)
@@ -26,6 +27,7 @@ export function App() {
       if (!parsed) return false
       history.replaceState(null, '', location.pathname + location.search)
       setIncomingSync(parsed)
+      setIncomingImport(null)
       setSettingsOpen(false)
       setReading(false)
       window.scrollTo(0, 0)
@@ -33,6 +35,11 @@ export function App() {
     }
     const onPageChange = () => {
       if (consumeSync()) return
+      const imported = consumeImportHash(location, history)
+      if (imported) {
+        setIncomingImport(imported)
+        setIncomingSync(null)
+      }
       setSettingsOpen(location.hash === '#settings')
       setReading(false)
       window.scrollTo(0, 0)
@@ -77,7 +84,10 @@ export function App() {
 
   async function onImport(snapshot: Snapshot) {
     const saved = await commit(importSnapshot(snapshot.ids, snapshot.exportedAt), "The import couldn't be saved. Your collection is unchanged.")
-    if (saved) setReading(saved.order.length > 0)
+    if (saved) {
+      setIncomingImport(null)
+      setReading(saved.order.length > 0)
+    }
     return saved !== null
   }
 
@@ -115,7 +125,7 @@ export function App() {
 
   if (settingsOpen) return <Settings state={state} problem={problem} onReset={onReset} />
 
-  return state && reading && !incomingSync && state.order.length > 0 ? (
+  return state && reading && !incomingSync && !incomingImport && state.order.length > 0 ? (
     <Suspense fallback={<p className="note centered">Loading the reader…</p>}>
       <Reader state={state} problem={problem} onChange={onChange} onManage={() => setReading(false)} />
     </Suspense>
@@ -123,11 +133,17 @@ export function App() {
     <Manage
       state={state}
       problem={problem}
+      incomingImport={incomingImport}
       incomingSync={incomingSync}
       onImport={onImport}
+      onDismissImport={() => {
+        setIncomingImport(null)
+        setReading(false)
+      }}
       onSync={onSync}
       onDismissSync={() => setIncomingSync(null)}
       onRead={() => {
+        setIncomingImport(null)
         setIncomingSync(null)
         setReading(true)
       }}

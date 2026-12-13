@@ -16,7 +16,7 @@ X lists bookmarks newest first, so older saves sink out of sight. Resurface puts
 - A shuffled order that lasts between visits. Resurface saves your place and counts the posts you've passed.
 - Next and Previous buttons, scrolling, and the ← → or K J keys.
 - Later, or the L key, for a post you don't have time for. It moves the post to a random later spot in the shuffle without counting it as viewed.
-- Import from X with one click in your bookmarks bar. There's no file to download or upload.
+- Read bookmarks from X and review the import in Resurface. There's no file to download or upload.
 - Re-import whenever you like. New bookmarks are mixed into the part of the shuffle you haven't seen, and bookmarks you removed on X drop out.
 - A preview before every import that counts new, kept, and removed bookmarks. Nothing changes until you confirm.
 - Two-way sync between desktop and phone using a self-contained `#sync=` link that carries your bookmarks, shuffle order, and progress in the URL fragment without a server.
@@ -30,18 +30,18 @@ X lists bookmarks newest first, so older saves sink out of sight. Resurface puts
 
 Use desktop Chrome, Edge, or Brave, logged in to X in the same browser profile.
 
-1. On the [Resurface home page](https://rbajaj1997.github.io/resurface/), drag Send to Resurface to your bookmarks bar. You only do this once. ⌘+Shift+B on a Mac, or Ctrl+Shift+B, shows the bar.
-2. Click Open X bookmarks. Your X bookmarks open in a new tab.
-3. In that tab, click Send to Resurface in your bookmarks bar. It reads your bookmarks, sends the post IDs to Resurface, and closes the tab.
-4. Back in Resurface, check what the import adds and removes, confirm it's your complete collection, and click Apply import. The reader opens.
+1. On the [Resurface home page](https://rbajaj1997.github.io/resurface/), drag Send to Resurface to your bookmarks bar. Replace any older copy. ⌘+Shift+B on a Mac, or Ctrl+Shift+B, shows the bar.
+2. Click Open X bookmarks and make sure X's Bookmarks tab is selected.
+3. Click Send to Resurface in your bookmarks bar. When the export finishes, click Open import preview. Keep the X tab open until the preview appears in a new Resurface tab.
+4. Check what the import adds and removes, confirm it's your complete collection, and click Apply import. The reader opens.
 
 <p align="center">
   <img src="docs/images/import-preview.png" alt="The import preview showing 3 new, 0 kept, and 0 removed bookmarks, with a confirmation checkbox and Apply import" width="800">
 </p>
 
-To pick up new bookmarks later, repeat steps 2 to 4. Your shuffle continues where you left it.
+To pick up new bookmarks later, repeat steps 2 to 4. Your shuffle continues where you left it. The preview tab becomes the active Resurface tab. To go back to the original tab, close the preview tab and click **Use Resurface here** in the original.
 
-Send to Resurface only works in an X tab opened from Open X bookmarks. Clicked anywhere else, it stops without sending anything.
+Send to Resurface runs on the main X Bookmarks page at `https://x.com/i/history`. Resurface doesn't need to have opened that tab. If you see `Resurface didn't answer`, delete the old bookmarklet and drag the current Send to Resurface from the home page to your bookmarks bar.
 
 ## Sync between desktop and phone
 
@@ -56,7 +56,8 @@ The link stores your collection and reading position in the URL fragment (`#sync
 ## Privacy
 
 - Resurface is a static site with no backend. Your collection is a list of post IDs and your place in the shuffle, stored in your browser's IndexedDB.
-- Send to Resurface runs in your X tab with your current login. Your login stays in that tab and goes only to X. The post IDs go only to the Resurface tab that opened X.
+- Send to Resurface uses your current login only for requests to X. The import preview opens in a new Resurface tab with the post IDs in the URL fragment. The fragment isn't sent to the host, and Resurface removes it from the address bar before validating the snapshot. Your browser, extensions, or browser history and tab sync may still capture the full URL before cleanup. Don't copy or share an import URL.
+- Import and sync links can contain collections made by anyone. Only apply an import you started or a sync link you trust. Applying can remove bookmarks or replace progress in this browser.
 - Each post card is an X embed, so loading it contacts X. Resurface asks X not to use the embeds for personalization, but X still sees the requests.
 - Resurface loads no analytics and no external fonts.
 - Settings has Reset collection. It removes your collection and progress from Resurface, not from X.
@@ -64,7 +65,7 @@ The link stores your collection and reading position in the URL fragment (`#sync
 ## Before you use it
 
 - Send to Resurface uses X's undocumented internal API, the same one x.com uses. X doesn't endorse Resurface and can change, rate-limit, or block that API at any time. Resurface can't promise that using it carries no risk to your X account.
-- An import holds the bookmarks X returned. Resurface can't check it against your full bookmark history.
+- An import holds the bookmarks X returned. Resurface can't check it against your full bookmark history. If the snapshot exceeds the preview link's size limit, the import stops without sending a partial collection.
 - If you already scrolled to the end of your bookmarks, reload the page before you click Send to Resurface.
 - Deleted, protected, or restricted posts may not show. Blockers such as Brave Shields can stop the cards from loading.
 - The cards need a network connection. The saved IDs aren't an offline archive.
@@ -89,7 +90,7 @@ npm run lint
 - `npm run build` pre-renders the home page and writes the static site to `dist/client`.
 - `npm run preview` serves `dist/client`.
 
-Send to Resurface's readable source is `bookmarklet/export.js`. The build minifies it into the bookmarklet link. `src/snapshot.ts` defines the message it sends to Resurface.
+Send to Resurface's readable source is `bookmarklet/export.js`. The build minifies it into the bookmarklet link. `src/snapshot.ts` defines and validates the snapshot carried by the preview link. Run the import regressions with `node --test tests/*.test.js` on Node 24.
 
 ## Deploy your own copy
 
