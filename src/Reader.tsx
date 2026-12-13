@@ -116,14 +116,14 @@ export default function Reader({ state, problem, onChange, onManage }: Props) {
         )}
         {syncFeedback === 'failed' && (
           <p className="alert" role="alert">
-            Couldn't copy sync link. Open Import to try Share.
+            Couldn't copy sync link. Check clipboard permissions.
           </p>
         )}
         <p role="status" aria-label={`${viewed} of ${countBookmarks(order.length)} viewed`}>
           {viewed} of {order.length}
         </p>
         <progress value={viewed} max={order.length} aria-hidden="true" />
-        <div className="step">
+        <div className="step controls-nav">
           <button type="button" onClick={() => go(previous)} disabled={position === 0}>
             Previous
           </button>
@@ -131,14 +131,18 @@ export default function Reader({ state, problem, onChange, onManage }: Props) {
             Next
           </button>
         </div>
-        <button type="button" onClick={() => go(later)} disabled={!laterAllowed}>
+        <button type="button" className="controls-later" onClick={() => go(later)} disabled={!laterAllowed}>
           Later
         </button>
-        <div className="step">
-          <button type="button" onClick={copySync}>
+        <div className="step controls-secondary">
+          <button
+            type="button"
+            className={syncFeedback === 'copied' ? 'controls-sync copied' : 'controls-sync'}
+            onClick={copySync}
+          >
             {syncFeedback === 'copied' ? 'Copied' : 'Sync link'}
           </button>
-          <button type="button" onClick={onManage}>
+          <button type="button" className="controls-import" onClick={onManage}>
             Import
           </button>
         </div>

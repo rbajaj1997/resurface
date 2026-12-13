@@ -336,6 +336,7 @@ html:has(.reel) {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 2rem 1rem;
   scroll-snap-align: start;
   scroll-snap-stop: always;
@@ -439,6 +440,11 @@ html:has(.reel) {
   margin-top: 0.25rem;
 }
 
+.controls-sync.copied {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
 @media (max-width: 70rem) {
   .panel {
     padding-right: 17rem;
@@ -447,13 +453,74 @@ html:has(.reel) {
 
 @media (max-width: 40rem) {
   .panel {
-    padding: 1rem 1rem 25rem;
+    padding: 1rem 0.75rem calc(4.75rem + env(safe-area-inset-bottom));
   }
 
   .controls {
-    left: 1rem;
-    right: 1rem;
-    bottom: 1rem;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem max(0.5rem, env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .controls .alert {
+    order: -1;
+    flex-basis: 100%;
+    margin: 0 0 0.25rem;
+  }
+
+  .controls progress {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .controls [role='status'] {
+    margin-right: auto;
+    color: var(--muted);
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+
+  .controls-nav,
+  .controls-import,
+  .controls .note {
+    display: none;
+  }
+
+  .controls-secondary {
+    display: contents;
+  }
+
+  .controls button {
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+  }
+
+  .controls-sync {
+    order: 1;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .controls-later {
+    order: 2;
+    border-color: var(--line-strong);
+    background: var(--raised);
   }
 }
