@@ -2,16 +2,16 @@
   const RUNNING = Symbol.for('resurface.export')
   if (window[RUNNING]) return alert('Send to Resurface is already running in this tab.')
   if (location.origin !== 'https://x.com' || !/^\/i\/history\/?$/.test(location.pathname)) {
-    return alert('Send to Resurface: in Resurface, click Open X bookmarks, then click Send to Resurface in the X tab that opens.')
+    return alert('Send to Resurface: go to x.com/i/history, select Bookmarks, then click Send to Resurface again.')
   }
   window[RUNNING] = true
 
-  const BOOKMARKS_PATH = /\/graphql\/[^/]+\/Bookmarks$/
+  const BOOKMARKS_PATH = /^(?:\/i\/api)?\/graphql\/[^/]+\/(?:BookmarkTimeline|Bookmarks)$/
+  const BOOKMARKS_ORIGINS = ['https://x.com', 'https://api.x.com']
   const CAPTURE_TIMEOUT = 20000
   const PAGE_DELAY = 500
   const TERMINAL_DIRECTIONS = ['Bottom', 'TopAndBottom']
   const MAX_EMPTY_PAGES = 10
-  const HANDOFF_TIMEOUT = 2000
 
   const controller = new AbortController()
   const { signal } = controller
@@ -22,39 +22,42 @@
 
   let capturing = false
   let request = null
-  let cursor = null
-  const cursors = new Set()
-  const ids = []
-  const seen = new Set()
 
   const panel = document.createElement('div')
-  panel.setAttribute('role', 'status')
   Object.assign(panel.style, {
     position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483647', width: '340px',
-    padding: '16px', borderRadius: '12px', border: '1px solid #2f3336', background: '#16181c',
+    maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', padding: '16px', borderRadius: '12px',
+    border: '1px solid #2f3336', background: '#16181c',
     color: '#e7e9ea', font: '14px/1.45 system-ui, sans-serif', boxShadow: '0 8px 24px rgba(0,0,0,.5)',
   })
   const heading = document.createElement('strong')
   heading.textContent = 'Send to Resurface'
   const message = document.createElement('p')
+  message.setAttribute('role', 'status')
   message.style.margin = '8px 0 12px'
   const actions = document.createElement('div')
-  Object.assign(actions.style, { display: 'flex', gap: '8px', alignItems: 'center' })
+  Object.assign(actions.style, { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' })
   panel.append(heading, message, actions)
   document.body.append(panel)
 
   function show(text, buttons = [['Cancel', closeExporter]]) {
     message.textContent = text
-    actions.replaceChildren(...buttons.map(([label, onClick]) => {
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.textContent = label
-      button.onclick = onClick
-      Object.assign(button.style, {
+    actions.replaceChildren(...buttons.map(([label, action]) => {
+      const control = document.createElement(typeof action === 'string' ? 'a' : 'button')
+      if (typeof action === 'string') {
+        control.href = action
+        control.target = '_blank'
+        control.rel = 'noreferrer'
+      } else {
+        control.type = 'button'
+        control.onclick = action
+      }
+      control.textContent = label
+      Object.assign(control.style, {
         font: 'inherit', color: '#e7e9ea', background: '#2f3336', border: '0', borderRadius: '999px',
-        padding: '6px 14px', cursor: 'pointer',
+        padding: '6px 14px', cursor: 'pointer', textDecoration: 'none',
       })
-      return button
+      return control
     }))
   }
 
@@ -69,18 +72,21 @@
   }
 
   function isBookmarksRequest(url) {
-    try { return BOOKMARKS_PATH.test(new URL(url, location.href).pathname) } catch { return false }
+    try {
+      const target = new URL(url, location.href)
+      return BOOKMARKS_ORIGINS.includes(target.origin) && BOOKMARKS_PATH.test(target.pathname)
+    } catch { return false }
   }
 
   function capture(method, url, headers) {
     if (request) return
     let variables
-    const href = new URL(url, location.href).href
-    try { variables = JSON.parse(new URL(href).searchParams.get('variables')) } catch { variables = null }
-    if (String(method).toUpperCase() !== 'GET' || typeof variables !== 'object' || variables === null) {
+    const target = new URL(url, location.href)
+    try { variables = JSON.parse(target.searchParams.get('variables')) } catch { variables = null }
+    if (String(method).toUpperCase() !== 'GET' || typeof variables !== 'object' || variables === null || Array.isArray(variables)) {
       throw new Error("X's bookmark request has a format Resurface doesn't support.")
     }
-    request = { url: href, headers }
+    request = { url: target.href, headers, legacy: target.pathname.endsWith('/Bookmarks') }
   }
 
   let captureError = null
@@ -100,6 +106,7 @@
     return nativeFetch.apply(this, arguments)
   }
   const hookedOpen = function (method, url) {
+    pendingXhr.delete(this)
     record(() => { if (capturing && isBookmarksRequest(String(url))) pendingXhr.set(this, { method, url: String(url), headers: new Headers() }) })
     return native.open.apply(this, arguments)
   }
@@ -153,14 +160,19 @@
     }
   }
 
-  async function fetchPage() {
+  async function fetchPage(cursor) {
     const url = new URL(request.url)
     const variables = JSON.parse(url.searchParams.get('variables'))
     if (cursor) variables.cursor = cursor
     else delete variables.cursor
     url.searchParams.set('variables', JSON.stringify(variables))
 
-    const response = await nativeFetch.call(window, url, { headers: request.headers, credentials: 'include', signal })
+    let response
+    try {
+      response = await nativeFetch.call(window, url, { headers: request.headers, credentials: 'include', redirect: 'error', signal })
+    } catch {
+      throw new Error("Couldn't reach X's bookmark API. Check your connection and retry.")
+    }
     if (response.status === 429) {
       const reset = Number(response.headers.get('x-rate-limit-reset'))
       throw new Error(reset
@@ -174,114 +186,113 @@
     try { return await response.json() } catch { throw new Error("X's response wasn't valid JSON.") }
   }
 
-  function readPage(body) {
-    if (Array.isArray(body?.errors) && body.errors.length) {
-      throw new Error(`X reported an error: ${String(body.errors[0]?.message ?? 'unknown error')}`)
+  function readPage(body, { firstPage, legacy }) {
+    if (body?.errors != null && (!Array.isArray(body.errors) || body.errors.length)) {
+      throw new Error('X reported an error reading bookmarks.')
     }
-    const timeline = Object.values(body?.data ?? {}).find((value) => Array.isArray(value?.timeline?.instructions))?.timeline
-    if (!timeline) throw new Error("X's response didn't contain a bookmark timeline.")
+    const instructions = (body?.data?.bookmark_timeline_v2 ?? body?.data?.bookmark_timeline)?.timeline?.instructions
+    if (!Array.isArray(instructions)) throw new Error("X's response didn't contain a bookmark timeline.")
 
-    const page = { ids: [], cursor: null, done: false }
+    const page = { ids: [], next: null, done: false }
+    let emptyBatch = false
+    let topCursor = false
     const readEntry = (entry) => {
-      const entryId = String(entry?.entryId)
+      const entryId = entry?.entry_id ?? entry?.entryId
       const content = entry?.content
-      if (content?.cursorType) {
-        if (content.cursorType === 'Bottom') page.cursor = content.value
+      const direction = content?.cursor_type ?? content?.cursorType
+      if (direction === 'Top' || direction === 'Bottom') {
+        if (typeof content.value !== 'string' || !content.value) throw new Error("X's response had an invalid cursor.")
+        if (direction === 'Top') topCursor = true
+        else {
+          if (page.next !== null && page.next.value !== content.value) throw new Error("X's response had conflicting next-page cursors.")
+          page.next = {
+            value: content.value,
+            stopOnEmpty: content.stop_on_empty_response === true ||
+              (legacy && content.stop_on_empty_response === undefined && content.cursorType === 'Bottom'),
+          }
+        }
         return
       }
-      if (entryId.startsWith('promoted-')) return
-      const match = /^tweet-(\d+)$/.exec(entryId)
-      if (!match) throw new Error(`X's response had an unrecognized entry (${entryId}).`)
-      const result = content?.itemContent?.tweet_results?.result
-      const restId = result?.rest_id ?? result?.tweet?.rest_id
-      if (restId != null && restId !== match[1]) throw new Error(`Entry ${entryId} points at a different post.`)
+      if (typeof entryId === 'string' && entryId.startsWith('promoted-')) return
+      const match = typeof entryId === 'string' && /^tweet-(\d+)$/.exec(entryId)
+      if (direction != null || !match) throw new Error("X's response had an unrecognized bookmark entry.")
+      const results = (content?.content ?? content?.itemContent)?.tweet_results
+      const result = results?.result
+      if ([results?.rest_id, result?.rest_id, result?.tweet?.rest_id].some((id) => id != null && id !== match[1])) {
+        throw new Error("X's response had conflicting bookmark IDs.")
+      }
       page.ids.push(match[1])
     }
 
-    for (const instruction of timeline.instructions) {
-      const type = instruction?.type
-      if (type === 'TimelineAddEntries' && Array.isArray(instruction.entries)) instruction.entries.forEach(readEntry)
-      else if (type === 'TimelineReplaceEntry') readEntry(instruction.entry)
-      else if (type === 'TimelineTerminateTimeline') page.done ||= TERMINAL_DIRECTIONS.includes(instruction.direction)
-      else if (type !== 'TimelineClearCache') throw new Error(`X's response had an unrecognized instruction (${String(type)}).`)
+    for (const instruction of instructions) {
+      const type = instruction?.__typename ?? instruction?.type
+      if (type === 'TimelineAddEntries' && Array.isArray(instruction.entries)) {
+        emptyBatch ||= instruction.entries.length === 0
+        instruction.entries.forEach(readEntry)
+      } else if (type === 'TimelineReplaceEntry') readEntry(instruction.entry)
+      else if (type === 'TimelineTerminateTimeline' && (instruction.direction === 'Top' || TERMINAL_DIRECTIONS.includes(instruction.direction))) {
+        page.done ||= TERMINAL_DIRECTIONS.includes(instruction.direction)
+      } else if (type !== 'TimelineClearCache') throw new Error("X's response had an unrecognized timeline instruction.")
     }
-    page.done ||= page.ids.length === 0 && page.cursor === null
-    if (!page.done && typeof page.cursor !== 'string') throw new Error("X's response didn't have a usable cursor for the next page.")
+    // A bare empty page can establish an empty collection, but cannot end a traversal already in progress.
+    if (!page.done && page.next === null) {
+      if (!firstPage || page.ids.length !== 0 || (!emptyBatch && !topCursor)) {
+        throw new Error("X's response didn't say whether there are more bookmarks.")
+      }
+      page.done = true
+    }
     return page
   }
 
   async function exportBookmarks() {
     let emptyPages = 0
+    let cursor = null
+    const cursors = new Set()
+    const ids = new Set()
     try {
-      if (!(await connectToResurface())) {
-        throw new Error('Resurface didn\'t answer. In Resurface, click Open X bookmarks, then use the X tab it opens.')
-      }
       if (!request) await captureRequest()
       for (;;) {
-        show(`Reading bookmarks. ${countBookmarks(ids.length)} so far. Keep this tab open.`)
-        const page = readPage(await fetchPage())
-        const before = ids.length
-        for (const id of page.ids) {
-          if (!seen.has(id)) { seen.add(id); ids.push(id) }
+        show(`Reading bookmarks. ${countBookmarks(ids.size)} so far. Keep this tab open.`)
+        const body = await fetchPage(cursor?.value)
+        if (signal.aborted) return
+        const page = readPage(body, { firstPage: cursor === null, legacy: request.legacy })
+        const before = ids.size
+        for (const id of page.ids) ids.add(id)
+        if (page.ids.length > 0 && ids.size === before) {
+          throw new Error('X returned a page containing only bookmarks already read.')
         }
         if (page.done) break
-        if (page.ids.length > 0) {
-          emptyPages = 0
-          if (ids.length === before) throw new Error('X sent a page with only bookmarks already exported, so the export stopped instead of looping.')
-        } else {
-          if (page.cursor === cursor) break
-          if (++emptyPages >= MAX_EMPTY_PAGES) {
-            throw new Error(`X sent ${MAX_EMPTY_PAGES} pages in a row with no bookmarks that still point to more pages, so Resurface can't tell whether your bookmarks have ended. Retry follows them further.`)
-          }
-        }
-        if (cursors.has(page.cursor)) throw new Error('X sent a page cursor that was already used, so the export cannot finish safely.')
-        cursors.add(page.cursor)
-        cursor = page.cursor
+        // X ends with an empty page that echoes the bottom cursor. A new cursor still needs to be followed.
+        if (page.ids.length === 0 && cursor?.stopOnEmpty && page.next.stopOnEmpty && page.next.value === cursor.value) break
+        if (cursors.has(page.next.value)) throw new Error('X repeated a next-page cursor before the export finished.')
+        emptyPages = page.ids.length > 0 ? 0 : emptyPages + 1
+        if (emptyPages >= MAX_EMPTY_PAGES) throw new Error('X returned too many empty pages without ending the export.')
+        cursors.add(page.next.value)
+        cursor = page.next
         await sleep(PAGE_DELAY)
       }
-      request = null
-      sendToResurface()
+      const hash = IMPORT_PREFIX + encodeURIComponent(JSON.stringify({
+        kind: SNAPSHOT_KIND,
+        version: SNAPSHOT_VERSION,
+        exportedAt: new Date().toISOString(),
+        status: 'complete',
+        count: ids.size,
+        bookmarks: Array.from(ids, (id) => ({ id })),
+      }))
+      if (hash.length > MAX_IMPORT_HASH_LENGTH) {
+        show('Your collection is too large to open in a preview tab. Nothing was sent.', [['Dismiss', closeExporter]])
+        return
+      }
+      show(`Read ${countBookmarks(ids.size)}. Open the import preview to review them in a new tab.`, [
+        ['Open import preview', RESURFACE_URL + hash],
+        ['Dismiss', closeExporter],
+      ])
     } catch (error) {
-      request = null
       if (signal.aborted) return
       show(`Stopped. ${error?.message ?? String(error)} Nothing was sent.`, [['Retry', exportBookmarks], ['Cancel', closeExporter]])
+    } finally {
+      request = null
     }
-  }
-
-  function connectToResurface() {
-    const resurface = window.opener
-    if (!resurface) return Promise.resolve(false)
-    show('Connecting to Resurface…')
-    return new Promise((resolve) => {
-      const finish = (connected) => {
-        clearTimeout(timer)
-        removeEventListener('message', onMessage)
-        signal.removeEventListener('abort', onTimeout)
-        resolve(connected)
-      }
-      const onMessage = (event) => {
-        if (event.source === resurface && event.origin === RESURFACE_ORIGIN && event.data?.kind === HANDOFF_READY) finish(true)
-      }
-      const onTimeout = () => finish(false)
-      const timer = setTimeout(onTimeout, HANDOFF_TIMEOUT)
-      addEventListener('message', onMessage)
-      signal.addEventListener('abort', onTimeout, { once: true })
-      resurface.postMessage({ kind: HANDOFF_HELLO }, RESURFACE_ORIGIN)
-    })
-  }
-
-  function sendToResurface() {
-    if (!window.opener) throw new Error('The Resurface tab was closed. Open X bookmarks from Resurface again.')
-    window.opener.postMessage({
-      kind: SNAPSHOT_KIND,
-      version: SNAPSHOT_VERSION,
-      exportedAt: new Date().toISOString(),
-      status: 'complete',
-      count: ids.length,
-      bookmarks: ids.map((id) => ({ id })),
-    }, RESURFACE_ORIGIN)
-    show(`Sent ${countBookmarks(ids.length)} to Resurface. Close this tab and review them there.`, [['Close tab', () => { closeExporter(); window.close() }]])
-    window.close()
   }
 
   function closeExporter() {

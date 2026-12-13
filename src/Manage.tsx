@@ -2,20 +2,22 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import bookmarklet from 'virtual:bookmarklet'
 import bookmarkletSource from '../bookmarklet/export.js?url'
 import { compare, countBookmarks, samePlace, type State } from './cycle'
-import { HANDOFF_HELLO, HANDOFF_READY, parseSnapshot, SNAPSHOT_KIND, X_ORIGIN, type Snapshot } from './snapshot'
+import type { IncomingImport, Snapshot } from './snapshot'
 import { copySyncLink, createSyncUrl, type IncomingSync } from './sync'
 
 type Props = {
   state: State | null
   problem: string | null
+  incomingImport: IncomingImport | null
   incomingSync: IncomingSync | null
   onImport: (snapshot: Snapshot) => Promise<boolean>
+  onDismissImport: () => void
   onSync: (state: State) => Promise<boolean>
   onDismissSync: () => void
   onRead: () => void
 }
 
-export function Manage({ state, problem, incomingSync, onImport, onSync, onDismissSync, onRead }: Props) {
+export function Manage({ state, problem, incomingImport, incomingSync, onImport, onDismissImport, onSync, onDismissSync, onRead }: Props) {
   const count = state?.order.length ?? 0
   return (
     <main className="manage">
@@ -50,23 +52,43 @@ export function Manage({ state, problem, incomingSync, onImport, onSync, onDismi
         />
       )}
 
-      {state && count > 0 && <SyncSection state={state} />}
+      {incomingImport && (
+        <section>
+          <h2>Review X bookmark import</h2>
+          {'error' in incomingImport ? (
+            <>
+              <p className="warning" role="alert">{incomingImport.error} Nothing was imported.</p>
+              <button type="button" onClick={onDismissImport}>Dismiss</button>
+            </>
+          ) : state ? (
+            <Preview
+              key={incomingImport.snapshot.exportedAt}
+              state={state}
+              snapshot={incomingImport.snapshot}
+              onApply={() => onImport(incomingImport.snapshot)}
+              onCancel={onDismissImport}
+            />
+          ) : !problem && <p className="note" role="status">Opening browser storage…</p>}
+        </section>
+      )}
+
+      {state && count > 0 && !incomingImport && <SyncSection state={state} />}
 
       <section>
         <h2>Import your bookmarks</h2>
         <ol>
           <li>
-            Drag <BookmarkletLink /> to your bookmarks bar. You only do this once. Show the bar with ⌘+Shift+B on a Mac,
+            Drag <BookmarkletLink /> to your bookmarks bar. Replace any older copy. Show the bar with ⌘+Shift+B on a Mac,
             or Ctrl+Shift+B.
           </li>
           <li>
-            <a className="button primary" href="https://x.com/i/history" target="resurface-x" referrerPolicy="no-referrer">
+            <a className="button primary" href="https://x.com/i/history" target="_blank" rel="noreferrer">
               Open X bookmarks
             </a>
           </li>
-          <li>On X, click Send to Resurface in your bookmarks bar. When it's done, close the tab and come back here.</li>
+          <li>In X's Bookmarks tab, click Send to Resurface in your bookmarks bar.</li>
+          <li>When the export finishes, click Open import preview. Review the changes in the new Resurface tab before applying.</li>
         </ol>
-        <Importer state={state} problem={problem} onImport={onImport} />
         <p className="note">
           Send to Resurface reads your bookmarks with your X login, through X's internal API. X can change or block that
           API at any time. Only post IDs come back to Resurface.{' '}
@@ -270,57 +292,6 @@ function BookmarkletLink() {
     <a ref={link} className="bookmarklet" title="Drag me to your bookmarks bar" onClick={(event) => event.preventDefault()}>
       Send to Resurface
     </a>
-  )
-}
-
-type Loaded = { snapshot: Snapshot } | { error: string } | null
-
-function load(data: unknown): Loaded {
-  try {
-    return { snapshot: parseSnapshot(data) }
-  } catch (failure) {
-    return { error: (failure as Error).message }
-  }
-}
-
-function Importer({ state, problem, onImport }: Pick<Props, 'state' | 'problem' | 'onImport'>) {
-  const [loaded, setLoaded] = useState<Loaded>(null)
-  const box = useRef<HTMLDivElement>(null)
-  const snapshot = loaded && 'snapshot' in loaded ? loaded.snapshot : null
-
-  useEffect(() => {
-    function onMessage(event: MessageEvent) {
-      if (event.origin !== X_ORIGIN || !event.source) return
-      if (event.data?.kind === HANDOFF_HELLO) {
-        ;(event.source as Window).postMessage({ kind: HANDOFF_READY }, X_ORIGIN)
-      } else if (event.data?.kind === SNAPSHOT_KIND) {
-        setLoaded(load(event.data))
-        box.current?.scrollIntoView({ block: 'start' })
-        window.focus()
-      }
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [])
-
-  return (
-    <div className="importer" ref={box}>
-      {!state && !problem && <p className="note">Opening browser storage…</p>}
-      {loaded && 'error' in loaded && (
-        <p className="warning" role="alert">
-          {loaded.error} Nothing was imported.
-        </p>
-      )}
-      {state && snapshot && (
-        <Preview
-          key={snapshot.exportedAt}
-          state={state}
-          snapshot={snapshot}
-          onApply={async () => (await onImport(snapshot)) && setLoaded(null)}
-          onCancel={() => setLoaded(null)}
-        />
-      )}
-    </div>
   )
 }
 

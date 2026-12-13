@@ -16,7 +16,7 @@ Later revisions agreed with Rohit, reflected below:
 - The reader has no Open on X control, shows compact `N of M` progress, and labels its import action Import bookmarks.
 - First-party source and config files carry no comments. Explanations live in README.md and this document.
 - The reader has a Later action, also on the `L` key, that moves the current unviewed card to a random later spot in the cycle without marking it viewed. See [LATER.md](LATER.md).
-- The exporter hands the snapshot straight to the Resurface tab that opened X. There is no file download and no file import. If the handoff isn't possible, the exporter stops with an error. See Tab handoff below.
+- The exporter offers a link to a fresh Resurface import preview. There is no file download and no file import. See Tab handoff below.
 
 Resurface helps a user revisit forgotten X bookmarks through a shuffled, reel-style reader. It is a static, local-first application with no application backend.
 
@@ -57,7 +57,7 @@ Resurface helps a user revisit forgotten X bookmarks through a shuffled, reel-st
 - Analytics, external fonts, large UI kits, global state frameworks, or a separate client-side routing library.
 - Import compatibility with twitter-web-exporter or twitter-bookmark-search JSON. The latter is a flow reference only.
 
-800 bookmarks is the expected collection size, not a hard limit. Never truncate a snapshot or stop exporting at 800. Larger collections may receive a notice that they are outside the intended v1 size, but do not require a separate implementation path.
+800 bookmarks is the expected collection size, not a hard limit. Never truncate a snapshot. If the encoded handoff exceeds the fragment size limit, stop without opening a preview.
 
 ## Primary user flows
 
@@ -67,9 +67,9 @@ Resurface helps a user revisit forgotten X bookmarks through a shuffled, reel-st
 2. Drag the Send to Resurface bookmarklet to the bookmarks bar, once.
 3. Click Open X bookmarks, which opens `https://x.com/i/history` in a new tab.
 4. Click Send to Resurface in that tab and keep it open while the exporter runs.
-5. The exporter sends the snapshot to the Resurface tab and closes the X tab. Resurface shows the import preview.
-7. Review the import counts and confirm that the export represents the complete collection.
-8. Persist the collection, create a shuffled cycle, and enter the reader.
+5. Click Open import preview in the X tab. Resurface shows the preview in a new tab.
+6. Review the import counts and confirm that the export represents the complete collection.
+7. Click Apply import to persist the collection, create a shuffled cycle, and enter the reader.
 
 ### Returning use
 
@@ -83,7 +83,7 @@ Closing a tab or browser does not normally discard the collection. This is persi
 ### Refreshing bookmarks
 
 1. Click Open X bookmarks, then Send to Resurface in the X tab.
-2. Receive the fresh snapshot in Resurface.
+2. Click Open import preview after the export finishes.
 3. Review added, removed, retained, and duplicate counts.
 4. Confirm completeness and apply the replacement of bookmark membership atomically.
 5. Continue the existing cycle under the reconciliation rules below.
@@ -117,7 +117,7 @@ The reference has behaviors we must not inherit:
 - Keep the payload self-contained. Do not inject remotely hosted scripts or import modules. The only contact with Resurface is the snapshot handoff described in Tab handoff.
 - Maintain one readable source implementation and derive the bookmarklet payload during the build.  Do not maintain a separate hand-edited minified copy.
 - Account for React/browser handling of `javascript:` links when presenting the draggable bookmarklet. Never use imported content to construct executable code.
-- Run only on the main X bookmarks page: origin `https://x.com` and path exactly `/i/history`, with an optional trailing slash. Do not run on `/i/bookmarks`, `twitter.com`, or subpaths such as folders or other history tabs. Capture only the Bookmarks GraphQL operation, so Likes or another type of timeline can't be exported as a snapshot.
+- Run only on the main X bookmarks page: origin `https://x.com` and path exactly `/i/history`, with an optional trailing slash. Do not run on `/i/bookmarks`, `twitter.com`, or subpaths such as folders or other history tabs. Capture only the `BookmarkTimeline` or legacy `Bookmarks` GraphQL operation on `api.x.com` or `x.com`, so Likes or another type of timeline can't be exported as a snapshot.
 - Show a progress indicator and useful error messages in the X tab.
 - Capture the current bookmark request so the operation URL, required query parameters, and relevant session headers come from X's active session rather than copied constants.
 - Accommodate the actual request mechanism used by X, whether XHR or fetch. Do not assume the reference's XHR-only hook is still sufficient.
@@ -127,7 +127,7 @@ The reference has behaviors we must not inherit:
 - Deduplicate IDs while preserving collection order in the exported array.
 - Derive pagination termination from the current response protocol, not a fixed result count or a short page alone.
 - Treat rate limits, authentication errors, unexpected response structures, repeated/non-progressing cursors, and extraction errors as failures unless the current protocol explicitly identifies normal completion.
-- Live use showed that X's bookmark list can send a page with no bookmarks that still has a cursor. Follow such empty pages, up to a fixed number in a row, and fail after that. End normally only on a bottom TimelineTerminateTimeline instruction, an empty page with no Bottom cursor, or an empty page whose Bottom cursor equals the cursor just requested. Open-source bookmark exporters (gallery-dl) use the last rule. A page with bookmarks but no new IDs, or a reused earlier cursor, is still a failure.
+- Live use showed that X's bookmark list can send a page with no bookmarks that still has a cursor. Follow such empty pages, up to a fixed number in a row, and fail after that. End normally only on a bottom `TimelineTerminateTimeline` instruction, an affirmative empty first response with no Bottom cursor, or an empty page whose Bottom cursor equals the cursor just requested and is marked `stop_on_empty_response` in both pages. Only the legacy `Bookmarks` operation may omit that flag on a camelCase cursor. A live `BookmarkTimeline` traversal ended with one `TimelineAddEntries` instruction containing a Top cursor and the repeated, flagged Bottom cursor, with no bookmark entries. A distinct Bottom cursor is not evidence of completion, even on an empty page. An empty entry batch or a recognized top-only cursor can establish an empty collection on the first request only. On later requests a bare empty response with no Bottom cursor fails unless there is an explicit bottom termination instruction. Missing instructions or cache-only instructions do not establish an empty collection. A page with bookmarks but no new IDs, or a reused earlier cursor, is still a failure.
 - A valid cursor or entry identifier may permit retaining the ID of an otherwise unavailable bookmarked post. If membership cannot be determined, do not silently skip that entry and declare a complete snapshot.
 - On failure, do not produce a successful complete snapshot. Explain the issue and allow retry or cancellation without silently saving a partial collection.
 - Prevent duplicate concurrent runs in the same X tab.
@@ -171,17 +171,12 @@ Use one format shared by the bookmarklet and importer. A proposed v1 contract is
 
 ### Tab handoff
 
-Resurface links to `https://x.com/i/history` with the named target `resurface-x` and no `noopener`, so the X tab keeps `window.opener`. Live testing showed that this works even though X sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`, probably because X's service worker serves the page without it. X can change that at any time. If it does, the handoff fails with an error, and the next step would be a companion extension.
+X can sever `window.opener` through its cross-origin opener policy. The exporter does not rely on an opener or `postMessage`.
 
-Before reading any bookmarks:
+1. After a successful traversal, the exporter encodes the snapshot in `#import=`. If the fragment exceeds 512 KiB of encoded characters, it does not create a link.
+2. The user clicks Open import preview. The link opens a new tab with no opener or referrer, at the deployment URL in `vite.config.ts` or the local dev URL. The fragment does not go to the static host. The X tab stays open so the user can try the link again.
+3. Resurface immediately removes the fragment from the current history entry, checks the size, decodes and validates the snapshot, then shows the preview after taking the active-tab lock and loading local storage. The previous Resurface tab shows **Use Resurface here** and does not reclaim the lock automatically after closing the preview. The URL can request a preview but cannot apply an import. Treat the fragment as an untrusted proposed collection and apply only an import you started. The browser, extensions, or browser history and tab sync may see the fragment before cleanup.
 
-1. If the X tab has an opener, the exporter posts `{ kind: 'resurface-hello' }` to it, restricted to Resurface's origin.
-2. Resurface answers only messages from `https://x.com`, with `{ kind: 'resurface-ready' }`.
-3. The exporter accepts a reply only from its opener at Resurface's origin. Without one within 2 seconds, it stops with an error and makes no X requests.
-4. After a successful export, it posts the snapshot object to the opener at Resurface's origin and tries to close its own tab.
-5. Resurface validates the snapshot with `parseSnapshot` and shows the normal preview. Nothing changes until the user confirms.
-
-Resurface's origin is fixed at build time from the `site` constant in `vite.config.ts`, or `http://localhost:<port>` under the dev server. The snapshot never goes to any other origin, so a different site that opened an X tab can't receive it. Only the Manage view listens, because that is where the X link lives.
 Keep the contract and its version in one source of truth. The importer can tolerate harmless extra metadata, but must reject unknown schema versions and structurally invalid required fields rather than guessing another format.
 
 ## Import and reconciliation

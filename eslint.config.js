@@ -22,14 +22,14 @@ export default defineConfig([
         ...globals.browser,
         SNAPSHOT_KIND: 'readonly',
         SNAPSHOT_VERSION: 'readonly',
-        HANDOFF_HELLO: 'readonly',
-        HANDOFF_READY: 'readonly',
-        RESURFACE_ORIGIN: 'readonly',
+        IMPORT_PREFIX: 'readonly',
+        MAX_IMPORT_HASH_LENGTH: 'readonly',
+        RESURFACE_URL: 'readonly',
       },
     },
   },
   {
-    files: ['*.js'],
+    files: ['*.js', 'tests/**/*.js'],
     languageOptions: { globals: globals.node },
   },
 ])
